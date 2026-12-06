@@ -15,6 +15,12 @@ struct CoucouPhoneApp: App {
         WindowGroup {
             HomeView(link: PhoneLink.shared)
                 .preferredColorScheme(.dark)
+                .onOpenURL { url in
+                    // Handle coucou://pair deep links from Windows QR scanner or Safari.
+                    if url.host == "pair" || (url.scheme == "ws" || url.scheme == "wss") {
+                        Task { @MainActor in await DeepLinkHandler.handle(url) }
+                    }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await PhoneLink.shared.refresh() } }

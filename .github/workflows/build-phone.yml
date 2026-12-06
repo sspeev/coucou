@@ -1,0 +1,88 @@
+name: Build iPhone App
+
+on:
+  push:
+    branches: [main, ios-**]
+    paths:
+      - NotchBuddy/**
+      - .github/workflows/build-phone.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - NotchBuddy/**
+      - .github/workflows/build-phone.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CoucouPhone (Debug)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode version
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app
+          xcodebuild -version
+
+      - name: Install dependencies
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cd NotchBuddy
+          xcodegen generate
+
+      - name: Build CoucouPhone
+        run: |
+          cd NotchBuddy
+          xcodebuild build \
+            -scheme CoucouPhone \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -quiet \
+            2>&1 | tee build.log
+          echo "--- Build result ---"
+          grep -E "(BUILD SUCCEEDED|BUILD FAILED|PhaseScript)" build.log || true
+
+  ipa:
+    name: Package Debug IPA
+    needs: build
+    runs-on: macos-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode version
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app
+
+      - name: Install dependencies
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: cd NotchBuddy && xcodegen generate
+
+      - name: Archive & export debug IPA
+        run: |
+          cd NotchBuddy
+          xcodebuild archive \
+            -scheme CoucouPhone \
+            -configuration Debug \
+            -archivePath "$PWD/build/CoucouPhone.xcarchive" \
+            -quiet
+
+          xcodebuild -exportArchive \
+            -archivePath "$PWD/build/CoucouPhone.xcarchive" \
+            -exportPath "$PWD/export" \
+            -exportOptionsPlist export-debug.plist \
+            -quiet || true
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: coucou-phone-debug
+          path: NotchBuddy/export/*.ipa
+          retention-days: 14
