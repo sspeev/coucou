@@ -22,9 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode version
+      - name: Show available Xcode versions
+        run: ls /Applications | grep Xcode
+
+      - name: Set default Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.2.app
+          # Pick the first Xcode on the runner (macos-latest ships with one installed).
+          xcode="$(ls -d /Applications/Xcode*.app 2>/dev/null | head -n1)"
+          if [ -z "$xcode" ]; then
+            echo "No Xcode found — will use default."
+          else
+            sudo xcode-select -s "$xcode/Contents/Developer"
+          fi
           xcodebuild -version
 
       - name: Install dependencies
@@ -42,7 +51,6 @@ jobs:
             -scheme CoucouPhone \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
-            -quiet \
             2>&1 | tee build.log
           echo "--- Build result ---"
           grep -E "(BUILD SUCCEEDED|BUILD FAILED|PhaseScript)" build.log || true
@@ -55,9 +63,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode version
+      - name: Set default Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.2.app
+          xcode="$(ls -d /Applications/Xcode*.app 2>/dev/null | head -n1)"
+          if [ -n "$xcode" ]; then
+            sudo xcode-select -s "$xcode/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Install dependencies
         run: brew install xcodegen
