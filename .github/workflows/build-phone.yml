@@ -27,7 +27,6 @@ jobs:
 
       - name: Set default Xcode
         run: |
-          # Pick the first Xcode on the runner (macos-latest ships with one installed).
           xcode="$(ls -d /Applications/Xcode*.app 2>/dev/null | head -n1)"
           if [ -z "$xcode" ]; then
             echo "No Xcode found — will use default."
@@ -45,56 +44,45 @@ jobs:
           xcodegen generate
 
       - name: Build CoucouPhone
+        id: build
         run: |
+          set -e
           cd NotchBuddy
+          mkdir -p out/Payload
+
+          # Build with explicit output path.
           xcodebuild build \
             -scheme CoucouPhone \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath build/derived \
             2>&1 | tee build.log
+
           echo "--- Build result ---"
-          grep -E "(BUILD SUCCEEDED|BUILD FAILED|PhaseScript)" build.log || true
+          grep -E "(BUILD SUCCEEDED|BUILD FAILED)" build.log || true
 
-  ipa:
-    name: Package Debug IPA
-    needs: build
-    runs-on: macos-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v4
+          # Find the .app bundle in DerivedData (standard Xcode layout).
+          APP=""
+          for candidate in \
+            "build/derived/DerivedData/*/Build/Products/Debug-iphoneos/CoucouPhone.app" \
+            "build/derived/Build/Products/Debug-iphoneos/CoucouPhone.app"; do
+            found=$(find "$candidate" -name 'CoucouPhone.app' -type d 2>/dev/null | head -n1)
+            if [ -n "$found" ] && [ -d "$found" ]; then APP="$found"; break; fi
+          done
 
-      - name: Set default Xcode
-        run: |
-          xcode="$(ls -d /Applications/Xcode*.app 2>/dev/null | head -n1)"
-          if [ -n "$xcode" ]; then
-            sudo xcode-select -s "$xcode/Contents/Developer"
+          if [ -z "$APP" ]; then
+            echo "ERROR: No CoucouPhone.app found in DerivedData." >&2
+            exit 1
           fi
-          xcodebuild -version
 
-      - name: Install dependencies
-        run: brew install xcodegen
+          # Package as IPA-style zip (Payload/ + .app inside).
+          cp -r "$APP" out/Payload/
+          cd out
+          zip -r ../CoucouPhone.ipa Payload/CoucouPhone.app
 
-      - name: Generate Xcode project
-        run: cd NotchBuddy && xcodegen generate
-
-      - name: Archive & export debug IPA
-        run: |
-          cd NotchBuddy
-          xcodebuild archive \
-            -scheme CoucouPhone \
-            -configuration Debug \
-            -archivePath "$PWD/build/CoucouPhone.xcarchive" \
-            -quiet
-
-          xcodebuild -exportArchive \
-            -archivePath "$PWD/build/CoucouPhone.xcarchive" \
-            -exportPath "$PWD/export" \
-            -exportOptionsPlist export-debug.plist \
-            -quiet || true
-
-      - name: Upload IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: coucou-phone-debug
-          path: NotchBuddy/export/*.ipa
+          path: NotchBuddy/CoucouPhone.ipa
           retention-days: 14
