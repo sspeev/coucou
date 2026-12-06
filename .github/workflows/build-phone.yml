@@ -43,29 +43,40 @@ jobs:
           cd NotchBuddy
           xcodegen generate
 
-      - name: Build CoucouPhone
+      - name: Build CoucouPhone (simulator)
         id: build
         run: |
           set -e
           cd NotchBuddy
           mkdir -p out/Payload
 
-          # Build with explicit output path.
+          # Detect an available iPhone simulator dynamically.
+          AVAILABLE_SIMS=$(xcrun simctl list devices available | grep 'iPhone' | grep -v 'watchOS' | head -n1)
+          SIM_ID=$(echo "$AVAILABLE_SIMS" | awk '{print $2}' | tr -d ')')
+
+          if [ -z "$SIM_ID" ]; then
+            echo "ERROR: No iPhone simulator available on this runner." >&2
+            exit 1
+          fi
+
+          echo "Using iPhone simulator: $SIM_ID"
+
+          # Build using the detected simulator.
           xcodebuild build \
             -scheme CoucouPhone \
             -configuration Debug \
-            -destination 'generic/platform=iOS' \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath build/derived \
             2>&1 | tee build.log
 
           echo "--- Build result ---"
           grep -E "(BUILD SUCCEEDED|BUILD FAILED)" build.log || true
 
-          # Find the .app bundle in DerivedData (standard Xcode layout).
+          # Find the .app bundle.
           APP=""
           for candidate in \
-            "build/derived/DerivedData/*/Build/Products/Debug-iphoneos/CoucouPhone.app" \
-            "build/derived/Build/Products/Debug-iphoneos/CoucouPhone.app"; do
+            "build/derived/DerivedData/*/Build/Products/Debug-iphonesimulator/CoucouPhone.app" \
+            "build/derived/Build/Products/Debug-iphonesimulator/CoucouPhone.app"; do
             found=$(find "$candidate" -name 'CoucouPhone.app' -type d 2>/dev/null | head -n1)
             if [ -n "$found" ] && [ -d "$found" ]; then APP="$found"; break; fi
           done
