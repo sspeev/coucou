@@ -43,6 +43,9 @@ jobs:
           cd NotchBuddy
           xcodegen generate
 
+      - name: Install jq (optional, used for safer sim detection)
+        run: brew install jq
+
       - name: Build CoucouPhone (simulator)
         id: build
         run: |
@@ -50,22 +53,31 @@ jobs:
           cd NotchBuddy
           mkdir -p out/Payload
 
-          # Detect an available iPhone simulator dynamically.
-          AVAILABLE_SIMS=$(xcrun simctl list devices available | grep 'iPhone' | grep -v 'watchOS' | head -n1)
-          SIM_ID=$(echo "$AVAILABLE_SIMS" | awk '{print $2}' | tr -d ')')
+          # Find an available iPhone simulator using JSON output for reliable parsing.
+          SIM_NAME=""
+          if command -v jq &>/dev/null; then
+            # xcrun simctl list devices available -j returns:
+            #   { "devices": { "<runtime>": [ {name, state, ...}, ... ] } }
+            SIM_NAME=$(xcrun simctl list devices available -j 2>/dev/null \
+              | jq -r '
+                  [.devices[] | to_entries[].value][][]
+                  | select(.name | startswith("iPhone"))
+                  | .name
+                ' | head -n1) || true
+          fi
 
-          if [ -z "$SIM_ID" ]; then
+          if [ -z "$SIM_NAME" ]; then
             echo "ERROR: No iPhone simulator available on this runner." >&2
             exit 1
           fi
 
-          echo "Using iPhone simulator: $SIM_ID"
+          echo "Using iPhone simulator: $SIM_NAME"
 
           # Build using the detected simulator.
           xcodebuild build \
             -scheme CoucouPhone \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -destination "platform=iOS Simulator,name=$SIM_NAME,OS=latest" \
             -derivedDataPath build/derived \
             2>&1 | tee build.log
 
